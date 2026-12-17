@@ -24,16 +24,12 @@ galaxy. No build step, no dependencies to install — one HTML file.
 ## Gallery
 
 ![Wide view — the hole, its disk, and a ringed gas giant beyond](shots/01-wide-view.png)
-*Establishing shot: the hole, its disk, and the ringed gas giant — one scene, raymarched end to end, no backdrops.*
 
 ![Einstein ring](shots/02-einstein-ring.png)
-*Close approach: light from sources behind the hole wraps into a complete ring around the shadow.*
 
 ![Lensed disk](shots/03-lensed-disk.png)
-*Tilted view: the far side of the disk is lifted above the shadow by lensing — the effect that made Gargantua famous.*
 
 ![Doppler beaming](shots/04-doppler-beaming.png)
-*Doppler beaming: the approaching limb of the disk burns white-hot while the receding side dims.*
 
 ## Controls
 
