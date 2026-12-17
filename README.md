@@ -7,6 +7,27 @@ galaxy. No build step, no dependencies to install — one HTML file.
 
 **Live:** <https://ushxjej.github.io/Meridian/>
 
+## Performance notes
+
+**Why this is GPU-heavy.** The picture is not a warped texture: every pixel
+behind the hole integrates a null geodesic through the Schwarzschild metric —
+up to 600 integration steps per pixel per frame, each re-evaluating the
+curvature and, inside the disk slab, sampling a volumetric density field.
+Cost therefore scales with pixel count × step count × noise evaluations:
+
+- **2× supersampling** (`SS`) quadruples the pixel count to keep the shadow
+  edge and photon ring clean.
+- **The disk is volumetric, not a flat plane** — density noise is sampled
+  along the ray instead of read from a texture.
+- **The post chain** (bloom, vignette, chromatic aberration, dither) is
+  additional fullscreen passes over the supersampled buffer.
+- **The sky cubemap** that fills off-screen lens exits is re-baked from the
+  camera every other frame.
+
+It is tuned for a recent gaming GPU. On weaker hardware lower `SS` first
+(largest win, softest visual cost), then `STEPS` (sharpens the shadow edge);
+both constants sit near the top of the shader section.
+
 ## What you're looking at
 
 - A black hole rendered by raymarching null geodesics: every pixel behind the
@@ -53,13 +74,6 @@ few seconds; grabbing mid-dolly cancels it.
   gradients from banding.
 - **The galaxy and gas giant** are fragment-shader noise (fBm): bands, dust
   lanes, storms, and ring density are all computed per pixel.
-
-## Performance notes
-
-The raymarch runs on every pixel behind the hole at 2× supersampling — this
-is deliberately GPU-heavy and tuned for a recent gaming GPU. On weaker
-hardware, lower the `SS` constant (supersampling) or `STEPS` (march budget)
-near the top of the shader section.
 
 ## Honest caveats
 
