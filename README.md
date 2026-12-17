@@ -1,3 +1,5 @@
+![Vibe coded](https://img.shields.io/badge/VIBE_CODED-ff2d78?style=for-the-badge)
+
 # Meridian
 
 A single-file, interactive WebGL render of a black hole adrift in a procedural
