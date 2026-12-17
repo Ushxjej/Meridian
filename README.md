@@ -24,9 +24,11 @@ Cost therefore scales with pixel count × step count × noise evaluations:
 - **The sky cubemap** that fills off-screen lens exits is re-baked from the
   camera every other frame.
 
-It is tuned for a recent gaming GPU. On weaker hardware lower `SS` first
-(largest win, softest visual cost), then `STEPS` (sharpens the shadow edge);
-both constants sit near the top of the shader section.
+It is tuned for a dedicated GPU. Integrated graphics will suffer — the
+march saturates them almost immediately — but the page still runs; on weaker
+hardware lower `SS` first (largest win, softest visual cost), then `STEPS`
+(sharpens the shadow edge); both constants sit near the top of the shader
+section.
 
 ## What you're looking at
 
