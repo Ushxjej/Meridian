@@ -75,9 +75,7 @@ camera.layers.enable(2); // background glow layer (stars, nebulae, atmospheres, 
 /* ================= lights ================= */
 
 // None. Every material in the scene is a custom ShaderMaterial carrying its
-// own key-light direction as a uniform (GAS_GIANT_SUN, below); the old
-// ship-era DirectionalLights and hemisphere light had no consumer once the
-// hull was removed.
+// own key-light direction as a uniform (GAS_GIANT_SUN, below).
 
 /* ================= procedural textures ================= */
 
@@ -271,9 +269,9 @@ addGlowSprite(nebulaTex, [5.0, 4.1, 2.9], [0, 0, 0], 70, 0.75, globularGroup);
 // was the wash. Here the photosphere is a crisp HDR disc, the corona a
 // tight exponential that dies inside the quad, and four diffraction spikes
 // give bloom something directional: the star reads as a point with sparkle,
-// and nothing sits between it and the black sky. Layer 2 like the old
-// sprite, so the lens pass resamples it through bentUv like every other
-// star behind the hole — at this offset the warp is a subtle shift, not an
+// and nothing sits between it and the black sky. Layer 2, so the lens pass
+// resamples it through bentUv like every other star behind the hole — at
+// this offset the warp is a subtle shift, not an
 // arc; stars nearer the rim smear.
 const SUN_POS = [-0.7728, 0.3178, -0.5492].map(v => v * 30000);
 const sunStarMat = new THREE.ShaderMaterial({
@@ -467,8 +465,7 @@ const gasMaterial = new THREE.ShaderMaterial({
       base *= bandShadow;
 
       // Lighting: wrapped diffuse with a soft terminator. Ambient floor keeps
-      // the night side's bands faintly readable at this distance, like the
-      // old planet's starlight emissive.
+      // the night side's bands faintly readable at this distance.
       vec3 N = normalize(vNormalW);
       vec3 L = normalize(uSunDir);
       float ndl = dot(N, L);
@@ -492,8 +489,8 @@ const planet = new THREE.Mesh(new THREE.SphereGeometry(90, 96, 64), gasMaterial)
 planet.scale.y = 0.935; // oblateness
 gasTilt.add(planet);
 
-// Thin haze shell: warm ammonia-ice limb, additive. Layer 2 like the old
-// atmosphere, so the black-hole lens refracts it with the background.
+// Thin haze shell: warm ammonia-ice limb, additive. Layer 2, so the
+// black-hole lens refracts it with the background.
 const atmo = new THREE.Mesh(
   new THREE.SphereGeometry(91.35, 64, 48),
   new THREE.ShaderMaterial({
@@ -538,8 +535,7 @@ atmo.renderOrder = 3;
 atmo.layers.set(2);
 gasTilt.add(atmo);
 
-// Icy rings. They take over the old voxel asteroid belt's orbital zone
-// (belt sat at 130..220; rings span 130.5..229.5), so the belt is removed.
+// Icy rings spanning 130.5..229.5 around the planet.
 const RING_IN = 90 * 1.45;
 const RING_OUT = 90 * 2.55;
 const ringMaterial = new THREE.ShaderMaterial({
@@ -634,7 +630,7 @@ function updateGasGiant(t) {
 // warm bulge glow. The band's great circle (BAND_N, above) passes exactly
 // through the black hole's sight line: the hole reads as a silhouette
 // against the star cloud, and every orbit swings lensed band light around
-// the shadow. The old faint band layer shares this plane, so the sky reads
+// the shadow. Every layer below shares this plane, so the sky reads
 // as one galaxy, not two crossing.
 //
 // Three pieces, all layer 2 (lensed like the rest of the background):
@@ -888,9 +884,6 @@ bulgeGlow.position.copy(MW_BULGE).multiplyScalar(24500);
 bulgeGlow.layers.set(2);
 scene.add(bulgeGlow);
 
-/* ================= the ship ================= */
-/* Model removed. Rework (hull, turrets, engines) lands in a later pass. */
-
 /* ================= controls + intro dolly ================= */
 
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -906,8 +899,7 @@ controls.enabled = false;
 const intro = {
   active: true, t: 0, dur: 3.6,
   // Start inside controls.maxDistance of BH_POS: a user grabbing mid-dolly
-  // cancels the intro and hands the camera to the orbit clamp, and the old
-  // 120/48/128 start sat 456 out (> 380) so update() would snap it in.
+  // cancels the intro and hands the camera to the orbit clamp without a snap.
   from: new THREE.Vector3(80, 46, 63),
   // 24 Rs standoff from BH_POS (336.5): the design camera frame; inside
   // the [60, 1400] orbit clamp so the handoff never snaps.
@@ -1200,7 +1192,7 @@ bhFallbackDepth.needsUpdate = true;
 // imperceptible — and sample it by exit direction instead: parallax matches
 // the on-screen sample to within a frame of motion, the boundary disappears,
 // and the sky genuinely continues. Layer 2 only: an off-screen exit cannot
-// hit planet, hull or plumes anyway.
+// hit the planet or its rings anyway.
 const skyCube = new THREE.WebGLCubeRenderTarget(2048, {
   type: THREE.HalfFloatType, // same linear HDR space as the composer buffers
   minFilter: THREE.LinearFilter,
@@ -1229,10 +1221,10 @@ class SkyBakePass extends Pass {
 class BlackHolePass extends ShaderPass {
   constructor(params) {
     super(params);
-    // Render in place (no buffer swap) so the scene depth stays attached to
-    // readBuffer for the glow overlay below, which depth-tests the plumes
-    // against the hull. The fullscreen quad covers every pixel, so nothing
-    // needs clearing; depth writes are off to preserve the scene depth.
+    // Render in place (no buffer swap): the following passes read the lensed
+    // image from this same buffer. The fullscreen quad covers every pixel, so
+    // nothing needs clearing; depth writes are off to preserve the scene
+    // depth the lens samples via tDepth.
     this.needsSwap = false;
     this.material.depthWrite = false;
     this.material.depthTest = false;
@@ -1323,15 +1315,12 @@ const bloom = new UnrealBloomPass(
   new THREE.Vector2(window.innerWidth, window.innerHeight), 0.38, 0.28, 1.35);
 composer.addPass(bloom);
 // Fused output grade: vignette -> chromatic aberration -> ACES -> sRGB in
-// one fullscreen pass (previously three passes, each a full read+write of
-// the 2x HalfFloat buffer). Order-preserving against the old chain: the
-// vignette is evaluated at each CA tap's uv, because the old CA pass
-// sampled the already-vignetted image; ACES + sRGB come from three's own
-// shader chunks, invoked exactly as OutputPass invoked them (pinned to
-// this renderer's ACESFilmic / sRGB settings). The only pixel-value delta
-// vs the old chain is the intermediate half-float quantization the fusion
-// removes (<= 1 LSB); the dither pass stays separate below because it is
-// the downscale-to-canvas step and must dither final 8-bit values.
+// one fullscreen pass over the supersampled HDR buffer. The vignette is
+// evaluated at each CA tap's uv, so the aberration samples a vignetted
+// image; ACES + sRGB come from three's own shader chunks (pinned to this
+// renderer's ACESFilmic / sRGB settings). The dither pass stays separate
+// below because it is the downscale-to-canvas step and must dither final
+// 8-bit values.
 const gradePass = new ShaderPass({
   uniforms: {
     tDiffuse: { value: null },
@@ -1367,7 +1356,7 @@ const gradePass = new ShaderPass({
 // a render target, but pinning makes the include above deterministically
 // the shader's only copy regardless of pass ordering.
 gradePass.material.toneMapped = false;
-composer.addPass(gradePass); // after bloom: grades the bloomed image, as the old vignette/CA/output chain did
+composer.addPass(gradePass); // after bloom: grades the bloomed image
 // 8-bit output dither: bloom skirts and other smooth gradients occupy only
 // a few dozen code values at the dark end after ACES + sRGB; undithered, the
 // panel shows banding/shimmer there (screenshots average it away).
