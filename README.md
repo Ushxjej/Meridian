@@ -9,6 +9,14 @@ galaxy. No build step, no dependencies to install — one HTML file.
 
 ## Changelog
 
+**2026-12-18 — emission nebula.** A dense, multi-hue nebula seated on the
+galactic band, 52° along it from the bulge past the hole's far side:
+domain-warped ridged fBm in H-alpha magenta / O-III teal / sulfur gold, on a
+sky-locked shell drawn under the dust rift — the dust carves dark lanes
+through it — and on the lensed background layer, so its light bends around
+the shadow like the starfield's. The fBm is skipped outside the cloud's
+angular envelope, so the extra cost tracks the visible cloud, not the sky.
+
 **2026-12-18 — performance pass.** ~4× cheaper on the same hardware, with
 the picture visually unchanged:
 
@@ -57,6 +65,9 @@ cap near the top of the shader section (sharpens the shadow edge).
 - A procedural galaxy: layered starfields, a dust-rift shell carving the
   galactic band, a warm bulge glow, and a distant globular cluster, all
   generated at load time.
+- A dense emission nebula seated on the galactic band: tangled
+  domain-warped filaments in magenta/teal/gold with HDR knots, carved by the
+  dust rift and lensed around the shadow with the rest of the background.
 - A ringed gas giant with shader-driven banding, a storm oval, and rings that
   cast real shadows across the planet.
 

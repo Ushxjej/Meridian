@@ -666,14 +666,15 @@ function updateGasGiant(t) {
 /* ================= the milky way ================= */
 
 // The background: not an external spiral, but our own galaxy seen from
-// inside — a grand diagonal band of dense stars, dark dust rifts, and a
-// warm bulge glow. The band's great circle (BAND_N, above) passes exactly
+// inside — a grand diagonal band of dense stars, dark dust rifts, a warm
+// bulge glow, and a seated emission nebula. The band's great circle
+// (BAND_N, above) passes exactly
 // through the black hole's sight line: the hole reads as a silhouette
 // against the star cloud, and every orbit swings lensed band light around
 // the shadow. Every layer below shares this plane, so the sky reads
 // as one galaxy, not two crossing.
 //
-// Three pieces, all layer 2 (lensed like the rest of the background):
+// Four pieces, all layer 2 (lensed like the rest of the background):
 //   1. 45k stars rejected toward the plane and clumped by value noise —
 //      star clouds, not a uniform smudge. Placed behind the planet
 //      (20k-26k) so it occludes them cleanly; 12 hero stars plus a 1.5%
@@ -693,6 +694,11 @@ function updateGasGiant(t) {
 //      frame), irregular via fbm, dead inside the quad — no square, no
 //      fog. Its red channel rides just over the bloom threshold: a soft
 //      heart, like the reference sky.
+//   4. A dense emission nebula seated on the band 52 deg along it from the
+//      bulge, past the hole's far side: an envelope elongated along the
+//      band plane, filled with domain-warped ridged fBm in three emission
+//      hues. Additive under the dust shell, so the rift carves dark lanes
+//      through it; layer 2, so the lens swings its light around the shadow.
 
 const MW_BULGE = new THREE.Vector3(-0.0278, 0.3379, -0.9408); // in the band plane, 30 deg from the hole
 
@@ -923,6 +929,100 @@ const bulgeGlow = new THREE.Mesh(
 bulgeGlow.position.copy(MW_BULGE).multiplyScalar(24500);
 bulgeGlow.layers.set(2);
 scene.add(bulgeGlow);
+
+/* -- 4. emission nebula -- */
+// Sky-locked BackSide shell, same pattern as the bed and dust: a dense
+// multi-hue emission nebula seated ON the band, 52 deg along it from the
+// bulge (NEB_PHI below) — 29 deg clear of the sun, 45 of the planet, 154
+// of the globular cluster, so no features compete; its inner filaments
+// reach toward the disk rim, where the lens smears them around the shadow.
+// The envelope is an angular Gaussian in band-plane coords: elongated along
+// the band, tight across it, so the cloud hugs the band the way the star
+// cloud and dust do. Additive, renderOrder 1: under the dust shell (20),
+// so the rift and filament dust carve dark lanes through it.
+const NEB_T = new THREE.Vector3().crossVectors(MW_BULGE, BAND_N).normalize(); // in-band tangent at the bulge
+const NEB_PHI = -52 * Math.PI / 180; // angle along the band from the bulge
+const NEB_DIR = MW_BULGE.clone().multiplyScalar(Math.cos(NEB_PHI))
+  .addScaledVector(NEB_T, Math.sin(NEB_PHI)).normalize();
+const NEB_TA = NEB_T.clone().multiplyScalar(Math.cos(NEB_PHI))
+  .addScaledVector(MW_BULGE, -Math.sin(NEB_PHI)).normalize(); // in-plane tangent at NEB_DIR (along the band)
+const NEB_TB = new THREE.Vector3().crossVectors(NEB_DIR, NEB_TA).normalize(); // band-plane normal at the core
+
+const NEB_FRAG = /* glsl */`
+  uniform vec3 uBandN;
+  uniform vec3 uNebDir;
+  uniform vec3 uNebTA;
+  uniform vec3 uNebTB;
+  varying vec3 vPosW;
+  ${NOISE_GLSL}
+  void main() {
+    // Sky-locked like the bed and the dust shell: the nebula never parallaxes
+    // against itself.
+    vec3 d = normalize(vPosW - cameraPosition);
+    float c0 = dot(d, uNebDir);
+    // Angular envelope in band-plane coords: sigma ~0.42 rad along the band,
+    // ~0.16 rad across it; the c0 gate kills the antipodal duplicate.
+    float a = dot(d, uNebTA);
+    float b = dot(d, uNebTB);
+    float env = exp(-a * a * 5.7 - b * b * 39.0) * smoothstep(0.05, 0.45, c0);
+    // Early-out threshold kept low on purpose: the density multipliers below
+    // reach ~7x the envelope, so a high cutoff (0.004) left a visible step
+    // where the cloud snapped to the dither floor — a hard arc across the
+    // sky. At 2e-4 the residual is ~3/255, under the dither/anti-crush
+    // floor, so the cutoff is invisible; the fBm region only grows ~2x.
+    if (env < 0.0002) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; } // skip the fBm outside the cloud
+
+    // Dense tangled emission: domain-warped ridged fBm. The warp breaks the
+    // noise's radial lattice the same way the disk shader's does.
+    vec3 q = d * 6.5;
+    float warp = fbm(q + vec3(2.7, 8.1, 4.3));
+    float body = fbm(q + vec3(3.2) * (warp - 0.5) * 2.0);
+    float rid = 1.0 - abs(2.0 * fbm(q * 1.9 + vec3(9.7, 3.1, 6.3)) - 1.0);
+    float fil = pow(rid, 3.0); // sharpen the ridges into filaments
+
+    // Colorful: three emission hues mixed by two slow noise fields —
+    // H-alpha magenta, O-III teal, sulfur gold — so the tangle carries
+    // several hues at once, not one flat color.
+    float h1 = fbm(d * 4.5 + 21.4);
+    float h2 = fbm(d * 3.2 + 5.9);
+    vec3 tint = mix(vec3(0.95, 0.22, 0.48), vec3(0.22, 0.78, 1.00),
+                    smoothstep(0.38, 0.62, h1));
+    tint = mix(tint, vec3(1.00, 0.66, 0.28), 0.75 * smoothstep(0.58, 0.84, h2));
+
+    float cloud = smoothstep(0.32, 0.78, body);
+    float dens = env * (0.30 + 0.85 * cloud) * (0.25 + 1.9 * fil);
+    // A few HDR knots over the bloom threshold: bright hearts in the tangle;
+    // the body stays under it and grades, like the bed.
+    float hot = smoothstep(0.72, 0.92, h1) * cloud;
+    gl_FragColor = vec4(tint * dens * (0.55 + 1.6 * hot) * 1.35, 1.0);
+  }
+`;
+const nebulaShell = new THREE.Mesh(
+  new THREE.SphereGeometry(25000, 48, 32),
+  new THREE.ShaderMaterial({
+    uniforms: {
+      uBandN: { value: BAND_N.clone() },
+      uNebDir: { value: NEB_DIR.clone() },
+      uNebTA: { value: NEB_TA.clone() },
+      uNebTB: { value: NEB_TB.clone() },
+    },
+    vertexShader: /* glsl */`
+      varying vec3 vPosW;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vPosW = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: NEB_FRAG,
+    side: THREE.BackSide,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  }),
+);
+nebulaShell.layers.set(2);
+nebulaShell.renderOrder = 1; // after the starlight bed (-1), before the dust (20): the dust carves it
+scene.add(nebulaShell);
 
 /* ================= controls + intro dolly ================= */
 
