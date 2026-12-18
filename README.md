@@ -9,73 +9,11 @@ galaxy. No build step, no dependencies to install — one HTML file.
 
 ## Changelog
 
-**2026-12-18 — cube axis folded into Low.** The sky-cube A/B (Default's
-2048 cube baked every other frame vs a 1024 cube baked every 3rd frame)
-showed no visible difference beyond the stars around the hole, which are
-cubemap fills by construction (their exits leave the frustum): coarser and
-brighter at 1024, finer and dimmer at 2048. The screen-buffer sky outside
-that annulus is identical across tiers.
-The hard cutoff the 1024 cube exposed was the scene-to-cubemap crossfade, not
-the cube: its window is fixed at 3% of bentUv, which compresses below one
-pixel near the shadow where the exit gradient steepens. The window now
-scales with the per-pixel gradient (`fwidth`), keeping the blend ~24px in
-screen space. Low bakes a 1536 cube: at 1024 the fill sprites over-size 3x
-and read as bright beads, while 1536 keeps the fill within the default's
-fidelity at a 2.7x cheaper bake axis. Default keeps 2048.
-
-**2026-12-18 — tiers reduced to Default and Low.** The 2× High tier is
-gone: on the test panel it read soft and blurry for reasons still
-undiagnosed (a buffer-size readout is pending), and 1.5× already
-supersamples the whole post chain. The tuned default look — 1.5×
-supersampling, 600-step march, every-other-frame sky bake — is now the top
-preset, renamed **Default**; **Low** keeps 1× / 350 steps / every-3rd-frame
-bake. Saved settings migrate: High, Balanced and Original all map to Default.
-
-**2026-12-18 — bloom spread equal across quality tiers.** UnrealBloomPass's
-blur taps are fixed in texels, so the glow's angular width fell as 1/SS:
-higher tiers rendered a smaller, tighter-skirted bloom than Balanced. The
-kernel offsets now scale with the supersampling factor, anchored so Balanced
-keeps the tuned spread exactly. Bloom width is now tier-invariant; tiers
-differ only in AA sharpness, march cap, and bake cadence.
-
-**2026-12-18 — star brightness equal across quality tiers.** Star specks are
-rasterized at a fixed pixel size, so raising supersampling shrank their
-angular footprint and the sky's light — and the bloom skirt it feeds — fell
-as 1/SS²: High rendered a visibly darker picture than Balanced or Low. The
-point scale now tracks the supersampled buffer, anchored so Balanced keeps
-the tuned 1.5× look exactly. Tiers now differ only in AA sharpness, march
-cap, and bake cadence; High is the same picture at 2× resolution.
-
-**2026-12-18 — quality tiers in the GFX menu.** A High / Balanced / Low row
-joins the graphics panel. High renders the same picture at 2× supersampling;
-Balanced keeps the current defaults; Low runs 1× supersampling (2.25× fewer
-shaded samples), caps the geodesic march at 350 steps, and re-bakes the sky
-cubemap every 3rd frame. Simulating the integrator over the whole 60–2800
-orbit clamp showed no ray needs more than 349 steps, so that cap is lossless
-in practice — Low's speed comes from the pixel-count and bake axes, not the
-step axis. Presets persist with the other settings; `?ss=` still pins
-supersampling above any preset.
-
-**2026-12-18 — emission nebula.** A dense, multi-hue nebula seated on the
-galactic band, 52° along it from the bulge past the hole's far side:
-domain-warped ridged fBm in H-alpha magenta / O-III teal / sulfur gold, on a
-sky-locked shell drawn under the dust rift — the dust carves dark lanes
-through it — and on the lensed background layer, so its light bends around
-the shadow like the starfield's. The fBm is skipped outside the cloud's
-angular envelope, so the extra cost tracks the visible cloud, not the sky.
-
-**2026-12-18 — performance pass.** ~4× cheaper on the same hardware, with
-the picture visually unchanged:
-
-- The vignette, chromatic-aberration, and tonemap/sRGB output passes are
-  fused into one fullscreen pass — two fewer round-trips of the
-  supersampled HDR buffer per frame.
-- Adaptive weak-field stepping in the geodesic integrator: rays whose next
-  few Rs of path cannot reach the accretion disk take proportionally longer
-  steps — 2.0× fewer steps per frame, shadow and capture geometry unchanged,
-  background shift ≤29 SS texels and spatially coherent.
-- Default supersampling lowered 2× → 1.5×, with a `?ss=` URL override:
-  `?ss=2` restores the original look, `?ss=1` for the weakest GPUs.
+**2026-12-18**
+- Graphics settings menu added.
+- Quality tiers in the menu: Default and Low; Low bakes a 1536 sky cube.
+- Emission nebula.
+- Performance pass: ~4x cheaper, picture visually unchanged.
 
 ## Performance notes
 
