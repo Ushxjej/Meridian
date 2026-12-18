@@ -11,7 +11,6 @@ galaxy. No build step, no dependencies to install — one HTML file.
 
 **2026-12-18**
 - Graphics settings menu added.
-- Quality tiers in the menu: Default and Low; Low bakes a 1536 sky cube.
 - Emission nebula.
 - Performance pass: ~4x cheaper, picture visually unchanged.
 
