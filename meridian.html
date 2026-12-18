@@ -74,23 +74,10 @@ camera.layers.enable(2); // background glow layer (stars, nebulae, atmospheres, 
 
 /* ================= lights ================= */
 
-// Cold sun key light from behind the ship: rims the hull, leaves the camera
-// side moody.
-const sun = new THREE.DirectionalLight(0xd4e2ff, 4.0);
-sun.position.set(-1546, 636, -1098); // a star's worth of distance: direction only
-scene.add(sun);
-
-// Cool fill from the camera side so hull panels read against the dark.
-const fillCool = new THREE.DirectionalLight(0x9fc0ff, 1.4);
-fillCool.position.set(60, 25, 70);
-scene.add(fillCool);
-
-// Faint warm bounce from below so the shadow side never crushes to pure black.
-const bounce = new THREE.DirectionalLight(0xff8a4c, 0.35);
-bounce.position.set(40, -30, 20);
-scene.add(bounce);
-
-scene.add(new THREE.HemisphereLight(0x2a3a55, 0x0c0e14, 0.6));
+// None. Every material in the scene is a custom ShaderMaterial carrying its
+// own key-light direction as a uniform (GAS_GIANT_SUN, below); the old
+// ship-era DirectionalLights and hemisphere light had no consumer once the
+// hull was removed.
 
 /* ================= procedural textures ================= */
 
@@ -328,7 +315,8 @@ planetGroup.position.set(-552, 500, -15563); // ~1090 Rs from the hole, ~24.5 de
 planetGroup.scale.setScalar(PLANET_SCALE);
 scene.add(planetGroup);
 
-// Lit by the same star as the ship: the scene key light's direction.
+// Key-light direction: carried as a uniform by the planet, ring, and
+// gas-giant shaders.
 const GAS_GIANT_SUN = new THREE.Vector3(-1546, 636, -1098).normalize();
 
 const gasTilt = new THREE.Group();
@@ -901,8 +889,7 @@ bulgeGlow.layers.set(2);
 scene.add(bulgeGlow);
 
 /* ================= the ship ================= */
-/* Model removed. Rework (hull, turrets, engines) lands in a later pass;
-   rebuild here from the cells/fill voxel map + makeIM pipeline. */
+/* Model removed. Rework (hull, turrets, engines) lands in a later pass. */
 
 /* ================= controls + intro dolly ================= */
 
@@ -1290,31 +1277,6 @@ const blackHolePass = new BlackHolePass({
   fragmentShader: BH_FRAG,
 });
 
-// The afterburner plumes and nozzle glows are additive foreground light. If the
-// lens refracts their pixels it reads as glassy cones against bright backgrounds,
-// so they live on layer 3, off the main pass, and are drawn here after the
-// lens — on top of the lensed image, still depth-tested against the scene depth
-// preserved in readBuffer, so the hull occludes them exactly as before.
-class GlowOverlayPass extends Pass {
-  constructor() {
-    super();
-    this.needsSwap = false;
-  }
-  render(renderer, writeBuffer, readBuffer) {
-    const bg = scene.background;
-    const mask = camera.layers.mask;
-    const autoClear = renderer.autoClear;
-    scene.background = null;    // a Color background would force-clear the frame
-    camera.layers.set(3);       // draw only the afterburner glows
-    renderer.setRenderTarget(readBuffer);
-    renderer.autoClear = false; // keep the lensed color and the scene depth
-    renderer.render(scene, camera);
-    renderer.autoClear = autoClear;
-    camera.layers.mask = mask;
-    scene.background = bg;
-  }
-}
-
 const _bhTmp = new THREE.Vector3();
 function updateBlackHole(t) {
   const u = blackHolePass.uniforms;
@@ -1346,7 +1308,7 @@ const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(
     type: THREE.HalfFloatType,
     samples: 4,
     // Depth must survive the MSAA resolve so the black-hole lens can tell
-    // what is in front of it (ship, planet) from what is behind (stars).
+    // what is in front of it (the planet) from what is behind (stars).
     depthTexture: new THREE.DepthTexture(
       window.innerWidth * SS, window.innerHeight * SS),
   },
@@ -1357,7 +1319,6 @@ window.__meridian.composer = composer;
 composer.addPass(new RenderPass(scene, camera));
 composer.addPass(new SkyBakePass()); // refresh the sky cubemap from this frame's camera
 composer.addPass(blackHolePass); // lens first, so the photon ring feeds the bloom
-composer.addPass(new GlowOverlayPass()); // afterburner glows on top of the lensed image
 const bloom = new UnrealBloomPass(
   new THREE.Vector2(window.innerWidth, window.innerHeight), 0.38, 0.28, 1.35);
 composer.addPass(bloom);
