@@ -10,7 +10,7 @@ galaxy. No build step, no dependencies to install — one HTML file.
 ## Changelog
 
 **2026-12-18**
-- Graphics settings menu added.
+- Graphics settings menu added, behind the GFX button at the bottom-left.
 - Emission nebula.
 - Performance pass: ~4x cheaper, picture visually unchanged.
 
