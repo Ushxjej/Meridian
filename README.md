@@ -19,8 +19,8 @@ Cost therefore scales with pixel count × step count × noise evaluations:
   edge and photon ring clean.
 - **The disk is volumetric, not a flat plane** — density noise is sampled
   along the ray instead of read from a texture.
-- **The post chain** (bloom, vignette, chromatic aberration, dither) is
-  additional fullscreen passes over the supersampled buffer.
+- **The post chain** (bloom, a fused vignette/aberration/tonemap grade, then
+  the output dither) is additional fullscreen passes over the supersampled buffer.
 - **The sky cubemap** that fills off-screen lens exits is re-baked from the
   camera every other frame.
 
@@ -71,9 +71,9 @@ few seconds; grabbing mid-dolly cancels it.
 - **Off-screen lens exits** are filled from a sky cubemap baked from the
   camera's own position every other frame, so the sky continues seamlessly
   past the screen edge instead of fading to black.
-- **Post chain:** 2× supersampled MSAA targets, bloom, vignette, a faint
-  chromatic-aberration fringe, and an 8-bit output dither that keeps dark
-  gradients from banding.
+- **Post chain:** 2× supersampled MSAA targets, bloom, a fused vignette +
+  chromatic-aberration + ACES/sRGB grade, and an 8-bit output dither that
+  keeps dark gradients from banding.
 - **The galaxy and gas giant** are fragment-shader noise (fBm): bands, dust
   lanes, storms, and ring density are all computed per pixel.
 
