@@ -1381,8 +1381,12 @@ const gradePass = new ShaderPass({
   fragmentShader: /* glsl */`
     uniform sampler2D tDiffuse;
     uniform float uAmount;
+    // three's fragment prefix injects colorspace_pars_fragment
+    // unconditionally (WebGLProgram.js), so this shader calls the
+    // prefix-provided sRGBTransferOETF directly. The tonemapping chunk is
+    // injected only for screen passes, and toneMapped is pinned false
+    // below, so this include is always this shader's only copy.
     #include <tonemapping_pars_fragment>
-    #include <colorspace_pars_fragment>
     varying vec2 vUv;
     void main() {
       vec2 d = (vUv - 0.5) * uAmount;
@@ -1397,6 +1401,11 @@ const gradePass = new ShaderPass({
       gl_FragColor = sRGBTransferOETF(gl_FragColor);
     }`,
 });
+// Pin toneMapped=false: three injects tonemapping_pars_fragment into the
+// prefix only when a pass renders to the screen; this pass always writes to
+// a render target, but pinning makes the include above deterministically
+// the shader's only copy regardless of pass ordering.
+gradePass.material.toneMapped = false;
 composer.addPass(gradePass); // after bloom: grades the bloomed image, as the old vignette/CA/output chain did
 // 8-bit output dither: bloom skirts and other smooth gradients occupy only
 // a few dozen code values at the dark end after ACES + sRGB; undithered, the
