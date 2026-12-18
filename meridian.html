@@ -40,10 +40,19 @@
     letter-spacing:.2em;text-transform:uppercase;color:rgba(160,185,225,.55);}
   .gfxRow{display:flex;justify-content:space-between;align-items:baseline;margin:9px 0 0;}
   .gfxRow output{color:rgba(185,205,240,.9);}
+  #oFps{color:rgba(150,170,205,.5);} /* the counter is a diagnostic, not a control */
   #gfxPanel input[type=range]{width:100%;margin:3px 0 0;accent-color:#5d7db6;height:14px;}
   .gfxCheck{display:flex;align-items:center;gap:7px;margin:11px 0 0;cursor:pointer;
     text-transform:uppercase;letter-spacing:.12em;}
   .gfxCheck input{accent-color:#5d7db6;width:12px;height:12px;}
+  .gfxTiers{display:flex;gap:4px;margin:9px 0 0;}
+  .gfxTiers button{flex:1;padding:5px 0;cursor:pointer;background:none;
+    border:1px solid rgba(140,165,210,.22);border-radius:3px;
+    font:500 9px ui-monospace,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;
+    color:rgba(140,165,210,.45);white-space:nowrap;overflow:hidden;}
+  .gfxTiers button:hover{color:rgba(160,185,225,.85);border-color:rgba(140,165,210,.5);}
+  .gfxTiers button[aria-pressed="true"]{color:rgba(195,214,246,.95);
+    border-color:rgba(93,125,182,.85);background:rgba(93,125,182,.16);}
   #gfxReset{margin-top:12px;width:100%;padding:5px 0;cursor:pointer;background:none;
     border:1px solid rgba(140,165,210,.22);border-radius:3px;
     font:500 10px ui-monospace,Menlo,monospace;letter-spacing:.2em;text-transform:uppercase;
@@ -58,6 +67,13 @@
 <button id="gfxBtn" aria-expanded="false" aria-controls="gfxPanel">GFX</button>
 <div id="gfxPanel" role="group" aria-label="Graphics settings">
   <h2>Graphics</h2>
+  <div class="gfxRow"><span id="gfxTierLabel">Quality</span></div>
+  <div class="gfxTiers" role="group" aria-labelledby="gfxTierLabel">
+    <button type="button" data-tier="default" aria-pressed="true"
+      title="1.5× supersampling — the tuned default look">Default</button>
+    <button type="button" data-tier="low" aria-pressed="false"
+      title="1× supersampling, 350-step cap, sky re-bake every 3rd frame, 1536 sky cube">Low</button>
+  </div>
   <div class="gfxRow"><label for="gfxBloomStr">Bloom strength</label><output id="oBloomStr">0.38</output></div>
   <input type="range" id="gfxBloomStr" min="0" max="2" step="0.01" value="0.38">
   <div class="gfxRow"><label for="gfxBloomRadius">Bloom radius</label><output id="oBloomRadius">0.28</output></div>
@@ -70,6 +86,7 @@
   <input type="range" id="gfxAberration" min="0" max="0.01" step="0.0005" value="0.0025">
   <label class="gfxCheck"><input type="checkbox" id="gfxAutoRot" checked>Auto-rotate</label>
   <button id="gfxReset">Reset defaults</button>
+  <div class="gfxRow"><span>FPS</span><output id="oFps">&mdash;</output></div>
 </div>
 
 <script type="importmap">
@@ -181,7 +198,7 @@ const starFrag = /* glsl */`
 `;
 
 const starMats = [];
-const pointScale = 9800 * renderer.getPixelRatio(); // stars moved to 7k-15k: keep their speck size
+const pointScale = 9800 * renderer.getPixelRatio(); // creation-time anchor; applyStarScale() resyncs uScale to the tier SS
 
 function randDir() {
   const u = Math.random() * 2 - 1, ph = Math.random() * Math.PI * 2, r = Math.sqrt(1 - u * u);
@@ -1093,9 +1110,11 @@ const BH_FRAG = /* glsl */`
   uniform mat4 uProjMat;
   uniform float uTime;
   uniform vec3 uDiskN;
+  uniform int uStepBudget; // quality tier: effective cap below the STEPS bound
   varying vec2 vUv;
 
-  const int STEPS = 600;
+  const int STEPS = 600; // hard loop bound (GLSL ES 1.00 loops need one);
+                         // the effective cap is uStepBudget, set per tier
   const float DISK_IN_RS = 3.0;  // ISCO, in Schwarzschild radii
   const float DISK_OUT_RS = 10.0;
   // Lens strength multiplier: scales the curvature term of the integrator,
@@ -1172,6 +1191,7 @@ const BH_FRAG = /* glsl */`
     vec3 diskCol = vec3(0.0);
     float transmit = 1.0; // fraction of background light reaching the camera
     for (int i = 0; i < STEPS; i++) {
+      if (i >= uStepBudget) break;
       float r2 = dot(pos, pos);
       float r = sqrt(r2);
       rMin = min(rMin, r);
@@ -1300,8 +1320,19 @@ const BH_FRAG = /* glsl */`
       // Re-project the exit direction and sample the scene there.
       vec4 pc = uProjMat * uViewMat * vec4(uCamPos + vel * 4000.0, 1.0);
       vec2 bentUv = pc.xy / max(pc.w, 1e-4) * 0.5 + 0.5;
-      float fx = smoothstep(0.0, 0.03, bentUv.x) * smoothstep(0.0, 0.03, 1.0 - bentUv.x);
-      float fy = smoothstep(0.0, 0.03, bentUv.y) * smoothstep(0.0, 0.03, 1.0 - bentUv.y);
+      // The blend window is fixed in bentUv units, but the bentUv gradient
+      // steepens near the shadow, compressing the scene-to-cube transition
+      // below a pixel there — a hard cutoff around the exit annulus whenever
+      // the cube and the screen sky disagree (low-res cube, stale parallax).
+      // Scaling the window by the local per-pixel gradient keeps the
+      // transition a constant screen-space width; where the gradient is
+      // shallow the max() keeps the original 3% window.
+      float wx = max(fwidth(bentUv.x), 1e-5) * 24.0;
+      float wy = max(fwidth(bentUv.y), 1e-5) * 24.0;
+      float fx = smoothstep(0.0, max(0.03, wx), bentUv.x)
+               * smoothstep(0.0, max(0.03, wx), 1.0 - bentUv.x);
+      float fy = smoothstep(0.0, max(0.03, wy), bentUv.y)
+               * smoothstep(0.0, max(0.03, wy), 1.0 - bentUv.y);
       vec3 s = texture2D(tDiffuse, bentUv).rgb;
       float sd = linearDepth(texture2D(tDepth, bentUv).x);
       s = mix(s, uBgColor, step(sd, uBhViewDist - 1.0));
@@ -1338,26 +1369,45 @@ bhFallbackDepth.needsUpdate = true;
 // the on-screen sample to within a frame of motion, the boundary disappears,
 // and the sky genuinely continues. Layer 2 only: an off-screen exit cannot
 // hit the planet or its rings anyway.
-const skyCube = new THREE.WebGLCubeRenderTarget(2048, {
+let skyCube = new THREE.WebGLCubeRenderTarget(2048, {
   type: THREE.HalfFloatType, // same linear HDR space as the composer buffers
   minFilter: THREE.LinearFilter,
   magFilter: THREE.LinearFilter,
 });
-const skyCubeCam = new THREE.CubeCamera(1, 40000, skyCube);
+let skyCubeCam = new THREE.CubeCamera(1, 40000, skyCube);
 skyCubeCam.layers.set(2);
 for (const c of skyCubeCam.children) c.layers.set(2); // face cameras do not inherit
 window.__meridian.skyCube = skyCube; // inspection hook: lens off-screen fill source
+
+// Test-tier A/B: the cube target's size is fixed at construction, so a
+// resolution change disposes it, recreates it, and rebuilds the CubeCamera
+// against the new target. BlackHolePass reads skyCube.texture per frame, so
+// only these two references and the inspection hook need swapping.
+const setCubeRes = (n) => {
+  if (skyCube.width === n) return;
+  skyCube.dispose();
+  skyCube = new THREE.WebGLCubeRenderTarget(n, {
+    type: THREE.HalfFloatType,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+  });
+  skyCubeCam = new THREE.CubeCamera(1, 40000, skyCube);
+  skyCubeCam.layers.set(2);
+  for (const c of skyCubeCam.children) c.layers.set(2); // face cameras do not inherit
+  window.__meridian.skyCube = skyCube;
+};
 
 class SkyBakePass extends Pass {
   constructor() {
     super();
     this.needsSwap = false; // refreshes the cubemap; touches neither buffer
     this.frame = 0;
+    this.every = 2; // quality tier: frames between cubemap refreshes
   }
   render(renderer) {
     // The cubemap only feeds off-screen lens exits: baking every other frame
     // halves the six-face sky re-render (see the cubemap comment above).
-    if (this.frame++ & 1) return;
+    if (this.frame++ % this.every) return;
     skyCubeCam.position.copy(camera.position);
     skyCubeCam.update(renderer, scene); // clears each face to scene.background
   }
@@ -1409,6 +1459,7 @@ const blackHolePass = new BlackHolePass({
     uProjMat: { value: new THREE.Matrix4() },
     uTime: { value: 0 },
     uDiskN: { value: new THREE.Vector3(0.136, 0.955, 0.262).normalize() },
+    uStepBudget: { value: 600 },
   },
   vertexShader: BH_VERT,
   fragmentShader: BH_FRAG,
@@ -1432,13 +1483,25 @@ function updateBlackHole(t) {
 
 /* ================= post-processing ================= */
 
+// Quality tiers: presets over the knobs that cost frame time. ss is
+// supersampling (quadratic in every fullscreen pass), steps caps the geodesic
+// march (STEPS is the hard bound; simulation over the 60-2800 orbit clamp
+// showed no ray needs more than 349), bakeEvery is the sky-cubemap refresh
+// cadence. The GFX panel applies these; ?ss=0.75-2 in the URL pins
+// supersampling above any tier. The 2x tier was dropped: it read soft and
+// blurry on the test panel for reasons still undiagnosed.
+const TIERS = {
+  default: { ss: 1.5, steps: 600, bakeEvery: 2 },
+  low: { ss: 1.0, steps: 350, bakeEvery: 3, cube: 1536 }, // 1024 fill sprites over-size 3x and read as bright beads; 1536 stays within Default's fidelity
+};
+
 // Supersample the whole post chain (and every raymarched pixel); the buffer
-// is box-filtered when the dither pass downscales to the canvas. Runtime
-// override: append ?ss=1 (iGPU playability) … ?ss=2 (original 2x look).
-const SS = (() => {
+// is box-filtered when the dither pass downscales to the canvas.
+const URL_SS = (() => {
   const q = parseFloat(new URLSearchParams(location.search).get("ss"));
-  return Number.isFinite(q) ? Math.min(Math.max(q, 0.75), 2) : 1.5;
+  return Number.isFinite(q) ? Math.min(Math.max(q, 0.75), 2) : null;
 })();
+let SS = URL_SS ?? TIERS.default.ss;
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(
   window.innerWidth * SS, window.innerHeight * SS,
   {
@@ -1450,15 +1513,45 @@ const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(
       window.innerWidth * SS, window.innerHeight * SS),
   },
 ));
-composer.setSize(window.innerWidth * SS, window.innerHeight * SS);
+const resizeComposer = () => {
+  composer.setSize(window.innerWidth * SS, window.innerHeight * SS);
+};
+resizeComposer();
+
+// Star specks are sized in buffer pixels (gl_PointSize), so with a fixed
+// uScale their angular footprint - and the sky flux feeding the bloom
+// threshold - falls as 1/SS^2: the 2x tier rendered a measurably darker
+// sky than the 1.5x default. The point scale now tracks the buffer,
+// anchored so Default (SS 1.5) keeps the tuned 9800*pixelRatio value:
+// every tier carries identical star flux and differs only in AA sharpness
+// / march cost.
+const applyStarScale = () => {
+  const v = (9800 / 1.5) * SS * renderer.getPixelRatio();
+  for (const m of starMats) m.uniforms.uScale.value = v;
+};
+applyStarScale();
 
 window.__meridian.composer = composer;
 composer.addPass(new RenderPass(scene, camera));
-composer.addPass(new SkyBakePass()); // refresh the sky cubemap from this frame's camera
+const skyBakePass = new SkyBakePass(); // refresh the sky cubemap from this frame's camera
+composer.addPass(skyBakePass);
 composer.addPass(blackHolePass); // lens first, so the photon ring feeds the bloom
 const bloom = new UnrealBloomPass(
   new THREE.Vector2(window.innerWidth, window.innerHeight), 0.38, 0.28, 1.35);
 composer.addPass(bloom);
+
+// UnrealBloomPass's blur taps are fixed in texels (gaussianOffsets *
+// invSize), so the glow's angular width falls as 1/SS and higher tiers
+// read as a smaller, tighter bloom. Scale the taps with SS, anchored so
+// Default (SS 1.5) keeps the tuned spread exactly.
+const BLOOM_TAP_BASE = bloom.separableBlurMaterials.map((m) => m.uniforms.gaussianOffsets.value.slice());
+const syncBloomKernel = () => {
+  const k = SS / 1.5;
+  bloom.separableBlurMaterials.forEach((m, i) => {
+    m.uniforms.gaussianOffsets.value = BLOOM_TAP_BASE[i].map((o) => o * k);
+  });
+};
+syncBloomKernel();
 // Fused output grade: vignette -> chromatic aberration -> ACES -> sRGB in
 // one fullscreen pass over the supersampled HDR buffer. The vignette is
 // evaluated at each CA tap's uv, so the aberration samples a vignetted
@@ -1529,17 +1622,20 @@ composer.addPass(ditherPass); // last: renderToScreen, dithers the final 8-bit v
 
 /* ================= graphics settings ================= */
 
-// GFX panel: bloom strength/radius/threshold, exposure, CA amount, auto-rotate.
-// Every knob is a live property/uniform write — UnrealBloomPass consumes
-// strength/radius/threshold from its own properties each frame, gradePass
-// re-syncs exposure from the renderer each frame (animate), CA is a uniform,
-// auto-rotate is an OrbitControls property — so nothing here recompiles a
-// shader or touches the pass graph. Settings persist to localStorage; the
-// ?ss= supersampling override stays URL-only (it needs a composer resize).
+// GFX panel: quality presets + bloom strength/radius/threshold, exposure, CA
+// amount, auto-rotate. The looks knobs are live property/uniform writes —
+// UnrealBloomPass consumes strength/radius/threshold from its own properties
+// each frame, gradePass re-syncs exposure from the renderer each frame
+// (animate), CA is a uniform, auto-rotate is an OrbitControls property — so
+// nothing here recompiles a shader or touches the pass graph. The quality
+// presets are compile-free too: they rewrite SS (a composer resize), the
+// lens step-budget uniform, and the sky-bake cadence. Settings persist to
+// localStorage; ?ss= pins supersampling above any preset.
 {
   const DEFAULTS = {
     bloomStr: 0.38, bloomRadius: 0.28, bloomThreshold: 1.35,
     exposure: 1.05, aberration: 0.0025, autoRotate: true,
+    tier: 'default',
   };
   const KEY = 'meridian.gfx.v1';
   const $ = (id) => document.getElementById(id);
@@ -1551,8 +1647,21 @@ composer.addPass(ditherPass); // last: renderToScreen, dithers the final 8-bit v
     exposure: $('gfxExposure'), oExposure: $('oExposure'),
     aberration: $('gfxAberration'), oAberration: $('oAberration'),
     autoRot: $('gfxAutoRot'),
+    tierBtns: [...document.querySelectorAll('.gfxTiers button')],
   };
 
+  // Presets over the frame-time knobs; ?ss= pins supersampling above them.
+  const applyTier = (key) => {
+    const k = Object.hasOwn(TIERS, key) ? key : 'default';
+    const t = TIERS[k];
+    if (URL_SS === null) { SS = t.ss; resizeComposer(); }
+    setCubeRes(t.cube ?? 2048);
+    applyStarScale();
+    syncBloomKernel();
+    blackHolePass.uniforms.uStepBudget.value = t.steps;
+    skyBakePass.every = t.bakeEvery;
+    for (const b of ui.tierBtns) b.setAttribute('aria-pressed', String(b.dataset.tier === k));
+  };
   const apply = (s) => {
     bloom.strength = s.bloomStr;
     bloom.radius = s.bloomRadius;
@@ -1560,6 +1669,7 @@ composer.addPass(ditherPass); // last: renderToScreen, dithers the final 8-bit v
     renderer.toneMappingExposure = s.exposure;
     gradePass.uniforms.uAmount.value = s.aberration;
     controls.autoRotate = s.autoRotate;
+    applyTier(s.tier);
   };
   const reflect = (s) => {
     ui.bloomStr.value = s.bloomStr; ui.oBloomStr.textContent = s.bloomStr.toFixed(2);
@@ -1589,6 +1699,9 @@ composer.addPass(ditherPass); // last: renderToScreen, dithers the final 8-bit v
       }
     }
   } catch (e) { /* storage unavailable or corrupt: keep defaults */ }
+  // legacy tier names ('high', 'balanced', 'original') and anything
+  // unrecognized fall through to the tuned default
+  if (!Object.hasOwn(TIERS, state.tier)) state.tier = 'default';
   reflect(state);
   apply(state);
 
@@ -1622,6 +1735,14 @@ composer.addPass(ditherPass); // last: renderToScreen, dithers the final 8-bit v
     persist();
   });
 
+  for (const b of ui.tierBtns) {
+    b.addEventListener('click', () => {
+      state.tier = b.dataset.tier;
+      applyTier(state.tier);
+      persist();
+    });
+  }
+
   ui.reset.addEventListener('click', () => {
     state = { ...DEFAULTS };
     reflect(state);
@@ -1635,10 +1756,21 @@ composer.addPass(ditherPass); // last: renderToScreen, dithers the final 8-bit v
 const timer = new THREE.Timer();
 timer.connect(document);
 
+const oFps = document.getElementById('oFps');
+let fpsFrames = 0, fpsTime = 0;
+
 function animate() {
   timer.update();
   const dt = timer.getDelta();
   const t = timer.getElapsed();
+  // 2 Hz frame-rate readout for the GFX panel; a stalled or hidden-tab gap
+  // discards the sample instead of reporting a fake average.
+  fpsFrames++; fpsTime += dt;
+  if (fpsTime > 2) { fpsTime = 0; fpsFrames = 0; }
+  else if (fpsTime >= 0.5) {
+    oFps.textContent = String(Math.round(fpsFrames / fpsTime));
+    fpsFrames = 0; fpsTime = 0;
+  }
 
   for (const m of starMats) m.uniforms.uTime.value = t;
   planet.rotation.y += dt * 0.006;
@@ -1675,7 +1807,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
-  composer.setSize(window.innerWidth * SS, window.innerHeight * SS);
+  resizeComposer();
 });
 
 requestAnimationFrame(() => requestAnimationFrame(() => {
