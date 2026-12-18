@@ -81,9 +81,10 @@ few seconds; grabbing mid-dolly cancels it.
   geometry, noise, lighting — is generated in the page. No textures are
   loaded at all.
 - **The lens** is a fullscreen raymarch: 600 integration steps per pixel over
-  Schwarzschild null geodesics, with a stylized lens-strength multiplier
-  (`LENS_K = 2.2`) that exaggerates the background warp while keeping the
-  shadow and photon ring at their correct capture geometry.
+  null geodesics in a stylized Schwarzschild-like metric, with a lens-strength
+  multiplier (`LENS_K = 1.7`) that exaggerates the background warp. The shadow
+  and photon ring remain the exact capture geometry of that metric — 1.7× the
+  real Schwarzschild cross-section (`b_crit = 2.6·LENS_K` Rs, not 2.6 Rs).
 - **Off-screen lens exits** are filled from a sky cubemap baked from the
   camera's own position every other frame, so the sky continues seamlessly
   past the screen edge instead of fading to black.
@@ -98,5 +99,13 @@ few seconds; grabbing mid-dolly cancels it.
 
 This is a stylized render, not a physics simulation: lens strength, disk
 density, and the noise fields are artistic choices tuned for looks — though
-the shadow radius and photon ring remain geometrically correct Schwarzschild
-capture cross-sections.
+the shadow radius and photon ring remain the exact capture cross-section of
+the metric the integrator solves (Schwarzschild scaled by `LENS_K`, hence
+1.7× wider than the real thing).
+
+The warped region also never resolves into a finite ring on screen at the
+supported zoom range. Background bend above ~5° reaches out to ~40 Rs of
+impact parameter, and the orbit clamp keeps the camera within 4.3–200 Rs, so
+at every distance the distortion extends past the frame edge: zooming out
+shrinks the shadow, disk and Einstein ring inside an always-warped sky. A
+visible warp boundary would need distances past `maxDistance`.

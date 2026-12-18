@@ -962,7 +962,7 @@ window.__meridian = { camera, controls, renderer, scene };
 // the hole genuinely lens instead of a synthetic sky: every background
 // pixel comes from scene geometry, not a sky shader.
 const BH_POS = new THREE.Vector3(-119, 33, -260); // intro camPos sits 24 Rs off it: the design frame, hole centered in frame
-const BH_RS = 14;              // 24 Rs standoff: shadow ≈ 6.2° angular radius, disk spans ~47°
+const BH_RS = 14;              // 24 Rs standoff: shadow ≈ 10.5° angular radius (b_crit = 2.6*LENS_K Rs), disk spans ~47°
 controls.target.copy(BH_POS); // the orbit rig circles the hole, not empty space
 
 const BH_VERT = /* glsl */`
@@ -998,12 +998,13 @@ const BH_FRAG = /* glsl */`
   const int STEPS = 600;
   const float DISK_IN_RS = 3.0;  // ISCO, in Schwarzschild radii
   const float DISK_OUT_RS = 10.0;
-  // Lens strength multiplier: scales only the geodesic deflection, so the
-  // capture cross-section (shadow), photon ring and the 3-10 Rs disk keep
-  // their current geometry while the warped-background region — which ends
-  // at impact parameter ~2*LENS_K/alpha_threshold — grows well past the
-  // disk rim (LENS_K=1 recovers the plain Schwarzschild integrator).
-  const float LENS_K = 2.2;
+  // Lens strength multiplier: scales the curvature term of the integrator,
+  // so both the background bend and the capture cross-section scale with it
+  // (shadow = 2.6*LENS_K Rs impact parameter; the photon ring and the 3-10 Rs
+  // disk keep their world radii). The warped-background region ends at
+  // impact parameter ~2*LENS_K/alpha_threshold, well past the disk rim
+  // (LENS_K=1 recovers the plain Schwarzschild integrator).
+  const float LENS_K = 1.7;
 
   float hash13(vec3 p3) {
     p3 = fract(p3 * 0.1031);
@@ -1057,9 +1058,10 @@ const BH_FRAG = /* glsl */`
     float pixDepth = linearDepth(texture2D(tDepth, vUv).x);
     if (pixDepth < uBhViewDist - 1.0) { gl_FragColor = vec4(base, 1.0); return; }
 
-    // Schwarzschild null-geodesic march in units of Rs: a = -1.5*LENS_K h^2
-    // r / r^5, horizon capture at r = 1. LENS_K > 1 is a stylized over-massive
-    // lens: more bend per ray, same shadow, same disk.
+    // Null-geodesic march in units of Rs: a = -1.5*LENS_K h^2 r / r^5,
+    // horizon capture at r = 1. LENS_K > 1 is a stylized over-massive lens:
+    // more bend per ray and a proportionally larger capture cross-section
+    // (shadow = 2.6*LENS_K Rs); the 3-10 Rs disk keeps its world radii.
     vec3 col = vec3(0.0);
     vec3 pos = (uCamPos - uBhPos) / uRs;
     vec3 vel = rd;
@@ -1210,8 +1212,11 @@ const BH_FRAG = /* glsl */`
       // the sky genuinely continues past the screen edge.
       vec3 sky = mix(textureCube(tCube, normalize(vel)).rgb, s, fx * fy);
       col = sky * transmit + diskCol;
-      // Soft halo where rays skim the photon sphere.
-      col += vec3(1.0, 0.88, 0.70) * exp(-abs(rMin - 1.55) * 6.0) * 0.22;
+      // Soft halo where rays skim this metric's critical orbit (1.5*LENS_K
+      // Rs): escaped rays never get closer than that, so centering on the
+      // true photon sphere (1.55 Rs) left this term dead. Tying it to LENS_K
+      // keeps the ring aligned if K is ever retuned.
+      col += vec3(1.0, 0.88, 0.70) * exp(-abs(rMin - 1.5 * LENS_K) * 6.0) * 0.22;
     }
 
     gl_FragColor = vec4(col, 1.0);
