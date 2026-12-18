@@ -940,10 +940,10 @@ const intro = {
   active: true, t: 0, dur: 3.6,
   // Start inside controls.maxDistance of BH_POS: a user grabbing mid-dolly
   // cancels the intro and hands the camera to the orbit clamp without a snap.
-  from: new THREE.Vector3(130, 49, 144),
-  // 30 Rs standoff from BH_POS (420): the design camera frame; inside
+  from: new THREE.Vector3(213, 54, 279),
+  // 40 Rs standoff from BH_POS (560): the design camera frame; inside
   // the [60, 2800] orbit clamp so the handoff never snaps.
-  to: new THREE.Vector3(75, 8, 112),
+  to: new THREE.Vector3(140, 0, 236),
 };
 controls.addEventListener('start', () => {
   intro.active = false;
@@ -955,14 +955,14 @@ window.__meridian = { camera, controls, renderer, scene };
 
 /* ============ black hole — raymarched geodesic lens + accretion disk ============ */
 
-// A singularity 30 Rs from the scene camera, pitch 0.24 above the
+// A singularity 40 Rs from the scene camera, pitch 0.24 above the
 // disk plane: the marcher's step budget and disk radii are tuned for
 // that local geometry. The background is the live scene buffer rather
 // than a procedural starfield, so the shell stars and planet behind
 // the hole genuinely lens instead of a synthetic sky: every background
 // pixel comes from scene geometry, not a sky shader.
-const BH_POS = new THREE.Vector3(-119, 33, -260); // intro camPos sits 30 Rs off it: the design frame, hole centered in frame
-const BH_RS = 14;              // 30 Rs standoff: shadow ≈ 8.4° angular radius (b_crit = 2.6*LENS_K Rs), disk spans ~39°
+const BH_POS = new THREE.Vector3(-119, 33, -260); // intro camPos sits 40 Rs off it: the design frame, hole centered in frame
+const BH_RS = 14;              // 40 Rs standoff: shadow ≈ 6.3° angular radius (b_crit = 2.6*LENS_K Rs), disk spans ~29°
 controls.target.copy(BH_POS); // the orbit rig circles the hole, not empty space
 
 const BH_VERT = /* glsl */`
