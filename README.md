@@ -7,6 +7,21 @@ galaxy. No build step, no dependencies to install — one HTML file.
 
 **Live:** <https://ushxjej.github.io/Meridian/>
 
+## Changelog
+
+**2026-12-18 — performance pass.** ~4× cheaper on the same hardware, with
+the picture visually unchanged:
+
+- The vignette, chromatic-aberration, and tonemap/sRGB output passes are
+  fused into one fullscreen pass — two fewer round-trips of the
+  supersampled HDR buffer per frame.
+- Adaptive weak-field stepping in the geodesic integrator: rays whose next
+  few Rs of path cannot reach the accretion disk take proportionally longer
+  steps — 2.0× fewer steps per frame, shadow and capture geometry unchanged,
+  background shift ≤29 SS texels and spatially coherent.
+- Default supersampling lowered 2× → 1.5×, with a `?ss=` URL override:
+  `?ss=2` restores the original look, `?ss=1` for the weakest GPUs.
+
 ## Performance notes
 
 **Why this is GPU-heavy.** The picture is not a warped texture: every pixel
@@ -85,18 +100,3 @@ This is a stylized render, not a physics simulation: lens strength, disk
 density, and the noise fields are artistic choices tuned for looks — though
 the shadow radius and photon ring remain geometrically correct Schwarzschild
 capture cross-sections.
-
-## Changelog
-
-**2026-12-18 — performance pass.** ~4× cheaper on the same hardware, with
-the picture visually unchanged:
-
-- The vignette, chromatic-aberration, and tonemap/sRGB output passes are
-  fused into one fullscreen pass — two fewer round-trips of the
-  supersampled HDR buffer per frame.
-- Adaptive weak-field stepping in the geodesic integrator: rays whose next
-  few Rs of path cannot reach the accretion disk take proportionally longer
-  steps — 2.0× fewer steps per frame, shadow and capture geometry unchanged,
-  background shift ≤29 SS texels and spatially coherent.
-- Default supersampling lowered 2× → 1.5×, with a `?ss=` URL override:
-  `?ss=2` restores the original look, `?ss=1` for the weakest GPUs.
