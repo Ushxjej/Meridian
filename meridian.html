@@ -25,12 +25,52 @@
   body.ready #hint{opacity:1;}
   #err{position:fixed;inset:0;display:none;place-items:center;z-index:50;color:#8fa8d8;
     font:13px ui-monospace,monospace;text-align:center;padding:20px;}
+  /* graphics settings menu */
+  #gfxBtn{position:fixed;left:24px;bottom:20px;z-index:20;cursor:pointer;
+    font:500 10px ui-monospace,Menlo,monospace;letter-spacing:.2em;text-transform:uppercase;
+    color:rgba(140,165,210,.45);background:none;border:1px solid rgba(140,165,210,.22);
+    padding:5px 9px;border-radius:3px;}
+  #gfxBtn:hover,#gfxBtn:focus-visible{color:rgba(160,185,225,.85);border-color:rgba(140,165,210,.5);}
+  #gfxPanel{position:fixed;left:24px;bottom:56px;z-index:20;display:none;width:232px;
+    padding:12px 14px;background:rgba(5,9,18,.9);border:1px solid rgba(140,165,210,.2);
+    border-radius:4px;font:500 10px ui-monospace,Menlo,monospace;letter-spacing:.06em;
+    color:rgba(140,165,210,.7);backdrop-filter:blur(8px);}
+  #gfxPanel.open{display:block;}
+  #gfxPanel h2{margin:0 0 2px;font:500 10px ui-monospace,Menlo,monospace;
+    letter-spacing:.2em;text-transform:uppercase;color:rgba(160,185,225,.55);}
+  .gfxRow{display:flex;justify-content:space-between;align-items:baseline;margin:9px 0 0;}
+  .gfxRow output{color:rgba(185,205,240,.9);}
+  #gfxPanel input[type=range]{width:100%;margin:3px 0 0;accent-color:#5d7db6;height:14px;}
+  .gfxCheck{display:flex;align-items:center;gap:7px;margin:11px 0 0;cursor:pointer;
+    text-transform:uppercase;letter-spacing:.12em;}
+  .gfxCheck input{accent-color:#5d7db6;width:12px;height:12px;}
+  #gfxReset{margin-top:12px;width:100%;padding:5px 0;cursor:pointer;background:none;
+    border:1px solid rgba(140,165,210,.22);border-radius:3px;
+    font:500 10px ui-monospace,Menlo,monospace;letter-spacing:.2em;text-transform:uppercase;
+    color:rgba(140,165,210,.45);}
+  #gfxReset:hover{color:rgba(160,185,225,.85);border-color:rgba(140,165,210,.5);}
 </style>
 </head>
 <body>
 <div id="fade"></div>
 <div id="hint">drag to orbit &middot; scroll to zoom</div>
 <div id="err">WebGL unavailable &mdash; try a different browser or enable hardware acceleration.</div>
+<button id="gfxBtn" aria-expanded="false" aria-controls="gfxPanel">GFX</button>
+<div id="gfxPanel" role="group" aria-label="Graphics settings">
+  <h2>Graphics</h2>
+  <div class="gfxRow"><label for="gfxBloomStr">Bloom strength</label><output id="oBloomStr">0.38</output></div>
+  <input type="range" id="gfxBloomStr" min="0" max="2" step="0.01" value="0.38">
+  <div class="gfxRow"><label for="gfxBloomRadius">Bloom radius</label><output id="oBloomRadius">0.28</output></div>
+  <input type="range" id="gfxBloomRadius" min="0" max="1" step="0.01" value="0.28">
+  <div class="gfxRow"><label for="gfxBloomThreshold">Bloom threshold</label><output id="oBloomThreshold">1.35</output></div>
+  <input type="range" id="gfxBloomThreshold" min="0" max="3" step="0.01" value="1.35">
+  <div class="gfxRow"><label for="gfxExposure">Exposure</label><output id="oExposure">1.05</output></div>
+  <input type="range" id="gfxExposure" min="0.2" max="3" step="0.01" value="1.05">
+  <div class="gfxRow"><label for="gfxAberration">Aberration</label><output id="oAberration">0.0025</output></div>
+  <input type="range" id="gfxAberration" min="0" max="0.01" step="0.0005" value="0.0025">
+  <label class="gfxCheck"><input type="checkbox" id="gfxAutoRot" checked>Auto-rotate</label>
+  <button id="gfxReset">Reset defaults</button>
+</div>
 
 <script type="importmap">
 {
@@ -908,7 +948,7 @@ const intro = {
 controls.addEventListener('start', () => {
   intro.active = false;
   controls.enabled = true;
-  controls.autoRotate = true;
+  controls.autoRotate = document.getElementById('gfxAutoRot').checked;
 });
 
 window.__meridian = { camera, controls, renderer, scene };
@@ -1382,6 +1422,109 @@ const ditherPass = new ShaderPass({
 });
 composer.addPass(ditherPass); // last: renderToScreen, dithers the final 8-bit values
 
+/* ================= graphics settings ================= */
+
+// GFX panel: bloom strength/radius/threshold, exposure, CA amount, auto-rotate.
+// Every knob is a live property/uniform write — UnrealBloomPass consumes
+// strength/radius/threshold from its own properties each frame, gradePass
+// re-syncs exposure from the renderer each frame (animate), CA is a uniform,
+// auto-rotate is an OrbitControls property — so nothing here recompiles a
+// shader or touches the pass graph. Settings persist to localStorage; the
+// ?ss= supersampling override stays URL-only (it needs a composer resize).
+{
+  const DEFAULTS = {
+    bloomStr: 0.38, bloomRadius: 0.28, bloomThreshold: 1.35,
+    exposure: 1.05, aberration: 0.0025, autoRotate: true,
+  };
+  const KEY = 'meridian.gfx.v1';
+  const $ = (id) => document.getElementById(id);
+  const ui = {
+    btn: $('gfxBtn'), panel: $('gfxPanel'), reset: $('gfxReset'),
+    bloomStr: $('gfxBloomStr'), oBloomStr: $('oBloomStr'),
+    bloomRadius: $('gfxBloomRadius'), oBloomRadius: $('oBloomRadius'),
+    bloomThreshold: $('gfxBloomThreshold'), oBloomThreshold: $('oBloomThreshold'),
+    exposure: $('gfxExposure'), oExposure: $('oExposure'),
+    aberration: $('gfxAberration'), oAberration: $('oAberration'),
+    autoRot: $('gfxAutoRot'),
+  };
+
+  const apply = (s) => {
+    bloom.strength = s.bloomStr;
+    bloom.radius = s.bloomRadius;
+    bloom.threshold = s.bloomThreshold;
+    renderer.toneMappingExposure = s.exposure;
+    gradePass.uniforms.uAmount.value = s.aberration;
+    controls.autoRotate = s.autoRotate;
+  };
+  const reflect = (s) => {
+    ui.bloomStr.value = s.bloomStr; ui.oBloomStr.textContent = s.bloomStr.toFixed(2);
+    ui.bloomRadius.value = s.bloomRadius; ui.oBloomRadius.textContent = s.bloomRadius.toFixed(2);
+    ui.bloomThreshold.value = s.bloomThreshold; ui.oBloomThreshold.textContent = s.bloomThreshold.toFixed(2);
+    ui.exposure.value = s.exposure; ui.oExposure.textContent = s.exposure.toFixed(2);
+    ui.aberration.value = s.aberration; ui.oAberration.textContent = s.aberration.toFixed(4);
+    ui.autoRot.checked = s.autoRotate;
+  };
+
+  let state = { ...DEFAULTS };
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY));
+    if (saved && typeof saved === 'object') {
+      const elOf = { bloomStr: ui.bloomStr, bloomRadius: ui.bloomRadius, bloomThreshold: ui.bloomThreshold, exposure: ui.exposure, aberration: ui.aberration };
+      for (const k of Object.keys(DEFAULTS)) {
+        if (typeof saved[k] !== typeof DEFAULTS[k]) continue;
+        if (typeof saved[k] === 'number') {
+          // clamp to the slider's own min/max: a hand-edited out-of-range
+          // value would otherwise reach the renderer raw while the range
+          // input's value sanitization clamps the knob (UI/render divergence)
+          const el = elOf[k];
+          state[k] = Math.min(Math.max(saved[k], parseFloat(el.min)), parseFloat(el.max));
+        } else {
+          state[k] = saved[k];
+        }
+      }
+    }
+  } catch (e) { /* storage unavailable or corrupt: keep defaults */ }
+  reflect(state);
+  apply(state);
+
+  const persist = () => {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
+  };
+
+  ui.btn.addEventListener('click', () => {
+    const open = ui.panel.classList.toggle('open');
+    ui.btn.setAttribute('aria-expanded', String(open));
+  });
+
+  const bind = (input, out, key, decimals, setter) => {
+    input.addEventListener('input', () => {
+      const v = parseFloat(input.value);
+      state[key] = v;
+      out.textContent = v.toFixed(decimals);
+      setter(v);
+      persist();
+    });
+  };
+  bind(ui.bloomStr, ui.oBloomStr, 'bloomStr', 2, (v) => { bloom.strength = v; });
+  bind(ui.bloomRadius, ui.oBloomRadius, 'bloomRadius', 2, (v) => { bloom.radius = v; });
+  bind(ui.bloomThreshold, ui.oBloomThreshold, 'bloomThreshold', 2, (v) => { bloom.threshold = v; });
+  bind(ui.exposure, ui.oExposure, 'exposure', 2, (v) => { renderer.toneMappingExposure = v; });
+  bind(ui.aberration, ui.oAberration, 'aberration', 4, (v) => { gradePass.uniforms.uAmount.value = v; });
+
+  ui.autoRot.addEventListener('change', () => {
+    state.autoRotate = ui.autoRot.checked;
+    controls.autoRotate = state.autoRotate;
+    persist();
+  });
+
+  ui.reset.addEventListener('click', () => {
+    state = { ...DEFAULTS };
+    reflect(state);
+    apply(state);
+    persist();
+  });
+}
+
 /* ================= animation ================= */
 
 const timer = new THREE.Timer();
@@ -1408,7 +1551,7 @@ function animate() {
     if (intro.t >= 1) {
       intro.active = false;
       controls.enabled = true;
-      controls.autoRotate = true;
+      controls.autoRotate = document.getElementById('gfxAutoRot').checked;
     }
   } else {
     controls.update();
