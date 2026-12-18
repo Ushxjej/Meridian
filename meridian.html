@@ -59,7 +59,7 @@ try {
   document.getElementById('err').style.display = 'grid';
   throw e;
 }
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); // HiDPI-crisp; the SS chain still supersamples above canvas resolution
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); // HiDPI-crisp; the SS chain still supersamples above 1x CSS resolution
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping; // ACES: Neutral kept saturation but crushed the space blacks
 renderer.toneMappingExposure = 1.05;
@@ -1333,8 +1333,13 @@ function updateBlackHole(t) {
 
 /* ================= post-processing ================= */
 
-const SS = 2; // supersample the whole post chain; the 2x buffer is
-              // box-filtered when the dither pass downscales to the canvas
+// Supersample the whole post chain (and every raymarched pixel); the buffer
+// is box-filtered when the dither pass downscales to the canvas. Runtime
+// override: append ?ss=1 (iGPU playability) … ?ss=2 (original 2x look).
+const SS = (() => {
+  const q = parseFloat(new URLSearchParams(location.search).get("ss"));
+  return Number.isFinite(q) ? Math.min(Math.max(q, 0.75), 2) : 1.5;
+})();
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(
   window.innerWidth * SS, window.innerHeight * SS,
   {

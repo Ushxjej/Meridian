@@ -15,8 +15,9 @@ up to 600 integration steps per pixel per frame, each re-evaluating the
 curvature and, inside the disk slab, sampling a volumetric density field.
 Cost therefore scales with pixel count × step count × noise evaluations:
 
-- **2× supersampling** (`SS`) quadruples the pixel count to keep the shadow
-  edge and photon ring clean.
+- **Supersampling** (`SS`) multiplies the pixel count to keep the shadow
+  edge and photon ring clean: 1.5× by default, overridable at runtime by
+  appending `?ss=1` … `?ss=2` to the URL.
 - **The disk is volumetric, not a flat plane** — density noise is sampled
   along the ray instead of read from a texture.
 - **The post chain** (bloom, a fused vignette/aberration/tonemap grade, then
@@ -26,9 +27,9 @@ Cost therefore scales with pixel count × step count × noise evaluations:
 
 It is tuned for a dedicated GPU. Integrated graphics will suffer — the
 march saturates them almost immediately — but the page still runs; on weaker
-hardware lower `SS` first (largest win, softest visual cost), then `STEPS`
-(sharpens the shadow edge); both constants sit near the top of the shader
-section.
+hardware lower `SS` first (largest win, softest visual cost) by appending
+`?ss=1` to the URL — no editing needed — then `STEPS`, the integration-step
+cap near the top of the shader section (sharpens the shadow edge).
 
 ## What you're looking at
 
@@ -71,7 +72,8 @@ few seconds; grabbing mid-dolly cancels it.
 - **Off-screen lens exits** are filled from a sky cubemap baked from the
   camera's own position every other frame, so the sky continues seamlessly
   past the screen edge instead of fading to black.
-- **Post chain:** 2× supersampled MSAA targets, bloom, a fused vignette +
+- **Post chain:** supersampled MSAA targets (1.5× default, `?ss=` URL knob),
+  bloom, a fused vignette +
   chromatic-aberration + ACES/sRGB grade, and an 8-bit output dither that
   keeps dark gradients from banding.
 - **The galaxy and gas giant** are fragment-shader noise (fBm): bands, dust
